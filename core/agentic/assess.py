@@ -234,7 +234,8 @@ class Assessor:
         )
         if score >= self.tau_high:
             decision = Decision.SUFFICIENT
-        elif conflicts and score < self.tau_low:
+        elif conflicts:
+            # 冲突与整体充分性独立：证据再强，存在互斥说法也必须并列展示
             decision = Decision.CONFLICT
         else:
             decision = Decision.INSUFFICIENT

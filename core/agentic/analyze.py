@@ -42,6 +42,9 @@ ANALYZE_PROMPT = """你是 Agentic RAG 的查询规划器。请判断用户问�
 规则：
 - fact：单一事实，1 个子查询；comparison：按实体拆 2-3 个；summary：1-2 个；
   multihop：按推理跳数拆 2-3 个；chitchat / out_of_scope：sub_queries 为空数组。
+- out_of_scope 仅用于与资料主题完全无关的问题（如天气、娱乐、通用编程求助）。
+  只要问题涉及资料中的概念、技术、参数、指标或文档内容，就不得标为 out_of_scope；
+  不确定时一律选择 fact，并给出 1 个子查询，交给检索与校验阶段判断。
 - source 只填用户明确提到的文档名，未提到填 null；page 只填用户明确说出的页码，否则 null。
 - channels 默认 ["dense", "bm25"]；专有名词、编号、公式、代码可用 ["bm25"]。
 - 不要臆造文档名、页码，也不要回答用户问题。"""

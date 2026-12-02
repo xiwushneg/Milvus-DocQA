@@ -270,6 +270,8 @@ class AgentState:
     # 本轮新增 evidence / 命中总数，用于新颖度与检索饱和判定
     round_new_ids: set[int] = field(default_factory=set)
     round_hit_count: int = 0
+    # 首轮原始问题的命中块：证据排序时优先保留，保证与固定流水线同口径
+    primary_ids: set[int] = field(default_factory=set)
     rewrite_count: int = 0
     answer: str = ""
     citations: list[dict] = field(default_factory=list)

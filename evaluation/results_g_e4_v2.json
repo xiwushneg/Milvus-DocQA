@@ -1,0 +1,111 @@
+{
+  "eval_set_n": 49,
+  "top_k": 5,
+  "retrieval_baseline": {
+    "source": "evaluation\\results_rerank_ablation.json",
+    "available": true,
+    "evaluator": "evaluation/eval_retrieval.py（Recall@K / MRR）",
+    "top_k": 5,
+    "num_questions": 49,
+    "results": [
+      {
+        "strategy": "dense",
+        "recall_at_k": 1.0,
+        "mrr": 0.776,
+        "avg_ms": 163.2,
+        "top_k": 5
+      },
+      {
+        "strategy": "hybrid(RRF)",
+        "recall_at_k": 1.0,
+        "mrr": 0.843,
+        "avg_ms": 164.0,
+        "top_k": 5
+      },
+      {
+        "strategy": "hybrid+rerank",
+        "recall_at_k": 1.0,
+        "mrr": 0.939,
+        "avg_ms": 1095.6,
+        "top_k": 5
+      }
+    ]
+  },
+  "baseline_check": {
+    "performed": false,
+    "passed": null,
+    "reason": "E0 未运行",
+    "skipped": true
+  },
+  "evaluator_legend": {
+    "retrieval_recall_at_k": "programmatic（eval_retrieval 命中规则，与 results_rerank_ablation.json 同口径）",
+    "retrieval_mrr": "programmatic（同左）",
+    "retrieval_ndcg_at_k": "programmatic（同左）",
+    "exact_match": "programmatic（normalized EM）",
+    "f1": "programmatic（token F1）",
+    "refusal_precision/recall/f1": "programmatic（拒答规则）",
+    "citation_coverage": "verifier（模型辅助 claim 校验）",
+    "invalid_citation_rate": "verifier（引用正则）",
+    "hallucination_rate": "verifier/LLM-as-Judge（unsupported claims）",
+    "avg_latency_ms/tokens": "运行时计量（trace usage）",
+    "ragas_*": "RAGAS（可选依赖，未安装则跳过）"
+  },
+  "variants": [
+    {
+      "variant": "E4",
+      "label": "+ 逐句引用/冲突并列/低置信拒答",
+      "metrics": {
+        "exact_match": 0.0455,
+        "f1": 0.5393,
+        "answerable_n": 44,
+        "refusal": {
+          "precision": 1.0,
+          "recall": 0.8,
+          "f1": 0.8889,
+          "accuracy": 0.9796,
+          "tp": 4,
+          "fp": 0,
+          "fn": 1,
+          "tn": 44,
+          "n": 49,
+          "evaluator": "programmatic（拒答规则/校验器）"
+        },
+        "citations": {
+          "citation_coverage": 0.8707,
+          "invalid_citation_rate": 0.0694,
+          "hallucination_rate": 0.12,
+          "total_citations": 72,
+          "n": 49,
+          "evaluator": "verifier（引用正则 + 模型辅助 claim 校验）"
+        },
+        "avg_latency_ms": 31720.8,
+        "prompt_tokens": 126824,
+        "completion_tokens": 22682,
+        "n": 49,
+        "evaluator": {
+          "exact_match": "programmatic（normalized EM）",
+          "f1": "programmatic（token F1）",
+          "refusal": "programmatic",
+          "citations": "verifier"
+        },
+        "retrieval": {
+          "recall_at_k": 0.9773,
+          "mrr": 0.9167,
+          "ndcg_at_k": 0.9324,
+          "k": 5,
+          "n": 44,
+          "evaluator": "programmatic（RETRIEVAL_GOLD 命中规则）"
+        },
+        "avg_confidence": 0.8566,
+        "stop_reasons": {
+          "sufficient": 43,
+          "low_confidence": 3,
+          "budget": 2,
+          "out_of_scope": 1
+        }
+      }
+    }
+  ],
+  "answer_llm": "cloud",
+  "brain_llm": "cloud"
+}

@@ -26,6 +26,7 @@ from core.agentic.state import (
     Evidence,
     Intent,
     Status,
+    SubQuery,
 )
 from core.agentic.tables import DuckDBTool, TableRegistry
 from core.agentic.tools import ToolPlanner, build_tool_registry
@@ -463,9 +464,41 @@ class AgentRuntime:
             if state.intent == Intent.SUMMARY:
                 max_final += self.summary_bonus
 
+            # 首轮第 1 条固定为原始问题（同查询、同 dense+BM25+rerank 双通道），
+            # 规划出的子查询只做补充；保证首轮证据不弱于固定流水线基线。
+            plan: list[SubQuery] = list(state.plan)
+            first_round = state.round == 1
+            if first_round:
+                primary_text = (state.standalone_question or "").strip() or plan[0].text
+                extras = [
+                    sq
+                    for sq in plan
+                    if sq.text.strip().lower() != primary_text.lower()
+                ]
+                # 过滤条件只可能来自问题中显式出现的文档名/页码，沿用不改变基线口径
+                source = next((sq.source for sq in plan if sq.source), None)
+                page = next((sq.page for sq in plan if sq.page is not None), None)
+                plan = [
+                    SubQuery(
+                        text=primary_text,
+                        source=source,
+                        page=page,
+                        purpose="原始问题",
+                    )
+                ] + extras
+                # 事实型问题只检索原始问题；复杂意图才展开子查询，避免无收益延迟
+                if state.intent == Intent.FACT:
+                    max_queries = 1
+                elif state.intent == Intent.SUMMARY:
+                    max_queries = min(max_queries, 2)
+                else:
+                    max_queries = min(max_queries, 3)
+
             pool: dict[int, dict] = {}
+            primary_ids: set[int] = set()
             hyde_text = ""
-            for sq in state.plan[:max_queries]:
+            for index, sq in enumerate(plan[:max_queries]):
+                is_primary = first_round and index == 0
                 decision = route_subquery(
                     sq,
                     intent=state.intent,
@@ -476,6 +509,14 @@ class AgentRuntime:
                     summary_evidence_bonus=self.summary_bonus,
                     keyword_bm25_first=self.keyword_bm25_first,
                 )
+                if is_primary:
+                    # 主查询始终双通道，避免关键词路由把 dense 通道裁掉造成召回回退
+                    decision = replace(
+                        decision,
+                        channels=("dense", "bm25"),
+                        fallback_channels=(),
+                        reason="primary_hybrid",
+                    )
                 state.needs_table = state.needs_table or decision.needs_table
                 state.needs_calculation = (
                     state.needs_calculation or decision.needs_calculation
@@ -542,7 +583,10 @@ class AgentRuntime:
                     },
                 )
                 self._merge_hits(pool, hits, sub_query=sq.text)
+                if is_primary:
+                    primary_ids = {int(h["id"]) for h in hits}
 
+            state.primary_ids.update(primary_ids)
             round_ids = set(pool.keys())
             state.round_new_ids = round_ids - set(state.evidence.keys())
             state.round_hit_count = len(round_ids)
@@ -986,7 +1030,14 @@ class AgentRuntime:
         def score(ev: Evidence) -> float:
             return ev.rerank_score if ev.rerank_score is not None else ev.rrf_score
 
-        ordered = sorted(state.evidence.values(), key=score, reverse=True)[:max_final]
+        # 首轮原始问题的命中优先保留，其余按相关性补位：
+        # 多子查询命中不参与重排时也能保证固定流水线基线证据不被挤掉。
+        primary = state.primary_ids
+        ordered = sorted(
+            state.evidence.values(),
+            key=lambda ev: (1 if ev.chunk_id in primary else 0, score(ev)),
+            reverse=True,
+        )[:max_final]
         state.contexts = [
             {
                 "evidence_id": ev.evidence_id,

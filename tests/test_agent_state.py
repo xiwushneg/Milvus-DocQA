@@ -5,7 +5,13 @@ import time
 
 import pytest
 
-from core.agentic.state import Budget, Usage, build_filter_expr
+from core.agentic.state import (
+    AgentState,
+    Budget,
+    Evidence,
+    Usage,
+    build_filter_expr,
+)
 
 
 def test_budget_from_config_maps_all_limits():
@@ -87,3 +93,29 @@ def test_build_filter_expr_escapes_and_validates():
         build_filter_expr(page=-1)
     with pytest.raises(ValueError):
         build_filter_expr(page=True)  # bool 是 int 子类，必须拒绝
+
+
+def _evidence(cid: int, score: float) -> Evidence:
+    return Evidence(
+        evidence_id=f"E{cid}",
+        chunk_id=cid,
+        text="t",
+        source="s.md",
+        page=1,
+        chunk_idx=cid,
+        rerank_score=score,
+    )
+
+
+def test_register_evidence_keeps_primary_hits_when_subquery_scores_higher():
+    """首轮原始问题命中优先保留，不被更高分的子查询证据挤出上下文。"""
+    from core.agentic.runtime import AgentRuntime
+
+    state = AgentState(question="q")
+    state.evidence = {1: _evidence(1, 0.9), 2: _evidence(2, 0.1)}
+    state.primary_ids = {2}
+
+    AgentRuntime._register_evidence(state, hits=[], max_final=1)
+
+    assert [c["id"] for c in state.contexts] == [2]
+    assert [c["evidence_id"] for c in state.contexts] == ["E2"]

@@ -217,12 +217,14 @@ def test_fact_single_round_with_chunk_types(env):
 
     assert out["status"] == "answered"
     assert out["metrics"]["rounds"] == 1
+    assert len(_events(out, "route")) == 1  # 事实型首轮只检索原始问题
     assert out["references"]
     assert all(ref.get("chunk_type") in {"prose", "table", "code", "enum", "formula"} for ref in out["references"])
-    assert _events(out, "route")[0]["payload"]["decision"]["channels"] == ["bm25"]
+    assert _events(out, "route")[0]["payload"]["decision"]["channels"] == ["dense", "bm25"]
+    assert _events(out, "route")[0]["payload"]["decision"]["reason"] == "primary_hybrid"
     assert brain.planner_calls == 1
     assert answer.calls == 1
-    assert store.search_calls == 0  # BM25 命中，无需 dense 兜底
+    assert store.search_calls == 1  # 主查询固定双通道，与流水线基线同口径
 
 
 def test_comparison_multi_subquery(env):
@@ -232,8 +234,11 @@ def test_comparison_multi_subquery(env):
     assert out["status"] == "answered"
     assert out["metrics"]["sub_queries"] == 2
     routes = _events(out, "route")
-    assert len(routes) == 2
+    # 首轮固定先检索原始问题，再补充两个规划子查询
+    assert len(routes) == 3
+    assert routes[0]["payload"]["query"] == "对比 Milvus 和 BM25 的特点"
     assert {r["payload"]["query"] for r in routes} == {
+        "对比 Milvus 和 BM25 的特点",
         "Milvus 的索引类型",
         "BM25 的检索原理",
     }
@@ -250,7 +255,9 @@ def test_multihop_plan_retrieves_all_hops_in_b1(env):
 
     assert out["status"] == "answered"
     assert out["metrics"]["sub_queries"] == 2
-    assert len(_events(out, "route")) == 2
+    routes = _events(out, "route")
+    assert len(routes) == 3
+    assert routes[0]["payload"]["query"] == "多跳问题：HNSW 是什么，交叉编码器如何重排"
 
 
 def test_summary_applies_source_filter(env):
@@ -264,7 +271,9 @@ def test_summary_applies_source_filter(env):
     assert all(ref["source"] == "doc_a.md" for ref in out["references"])
     assert 'source == "doc_a.md"' in store.last_filter
     routes = _events(out, "route")
-    assert routes[0]["payload"]["decision"]["reason"] == "filtered"
+    # 主查询沿用显式文档过滤，但通道固定为 hybrid，避免丢 dense 召回
+    assert routes[0]["payload"]["decision"]["reason"] == "primary_hybrid"
+    assert routes[0]["payload"]["decision"]["channels"] == ["dense", "bm25"]
     assert routes[0]["payload"]["decision"]["evidence_bonus"] == 2
 
 
@@ -279,16 +288,17 @@ def test_out_of_scope_refuses_without_retrieval(env):
     assert _events(out, "analyze")[0]["payload"]["intent"] == "out_of_scope"
 
 
-def test_bm25_zero_hits_falls_back_to_dense(env):
+def test_primary_query_always_uses_hybrid(env):
     runtime, store, embedder, _, _, _, _ = env
     out = runtime.ask("ZZTOP", session_id="s5", llm="ft", include_trace=True)
 
     assert out["status"] == "answered"
     route = _events(out, "route")[0]["payload"]
-    assert route["fallback_used"] is True
-    assert route["decision"]["channels"] == ["bm25"]
+    # 主查询不再走 BM25 单通道，也不再依赖零命中兜底
+    assert route["fallback_used"] is False
+    assert route["decision"]["channels"] == ["dense", "bm25"]
     assert store.search_calls == 1
-    assert embedder.queries  # dense 兜底确实执行
+    assert embedder.queries  # dense 通道确实执行
 
 
 def test_degraded_planner_falls_back_to_rules(env):

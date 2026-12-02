@@ -492,3 +492,18 @@ def test_raw_confidence_keeps_zero_for_early_refusal():
         "trace": [{"stage": "refuse", "payload": {"reason": "out_of_scope"}}],
     }
     assert _raw_confidence(out) == 0.0
+
+
+def test_cited_prompt_lists_valid_ids_and_answer_first():
+    """提示词显式给出可用编号，并要求先给结论，降低非法引用与冗长答案。"""
+    messages = cited_messages(
+        "Milvus 支持什么索引？",
+        CONTEXTS,
+        [{"ok": True, "tool": "calculator", "output": "42"}],
+        [],
+    )
+    text = "\n".join(m["content"] for m in messages)
+    assert "可用引用编号" in text
+    assert "E1、E2" in text
+    assert "T1" in text
+    assert "第一句" in text
